@@ -3,6 +3,7 @@ import {
   applyNodeChanges,
   useStore,
   Controls,
+  ControlButton,
   ReactFlow,
   useReactFlow,
   type OnNodeDrag,
@@ -36,7 +37,14 @@ function CanvasInner() {
     moveNode,
     setNodePosition,
   } = useMapStore.getState();
-  const { fitView, getIntersectingNodes } = useReactFlow();
+  const { fitView, getIntersectingNodes, screenToFlowPosition, setCenter, getZoom } = useReactFlow();
+
+  /** 화면 좌표(clientX/Y)를 가운데로 해서 메인 카드를 하나 더 만든다 */
+  const addRootAt = (clientX: number, clientY: number) => {
+    if (!mapId) return;
+    const p = screenToFlowPosition({ x: clientX, y: clientY });
+    useMapStore.getState().addRoot(mapId, p.x - 60, p.y - 24);
+  };
 
   const themeDef = themeById(theme);
   const edgeType = themeDef.edgeType;
@@ -263,6 +271,13 @@ function CanvasInner() {
         startEditing(null);
       }}
       onNodeDragStop={onNodeDragStop}
+      onDoubleClick={(e) => {
+        // 빈 곳을 두 번 누르면 그 자리에 메인 카드 추가
+        const el = e.target as HTMLElement;
+        if (!el.classList.contains("react-flow__pane")) return;
+        addRootAt(e.clientX, e.clientY);
+      }}
+      zoomOnDoubleClick={false}
       nodesConnectable={false}
       nodesFocusable={false}
       selectNodesOnDrag={false}
@@ -275,7 +290,32 @@ function CanvasInner() {
     >
       {/* 테마마다 다른 바탕(빛·결). 모양은 theme.css 의 --canvas-* 가 정한다. */}
       <div className="canvas-wash" />
-      <Controls showInteractive={false} />
+      <Controls showInteractive={false}>
+        <ControlButton
+          className="add-root"
+          title="메인 카드 추가 (빈 곳을 두 번 눌러도 됩니다)"
+          aria-label="메인 카드 추가"
+          onClick={() => {
+            // 기존 카드들 맨 아래, 대표 메인 카드와 같은 왼쪽 줄에 만들고 그쪽으로 화면을 옮긴다
+            if (!mapId) return;
+            const list = nodesRef.current;
+            const bottom = list.reduce(
+              (m, n) => Math.max(m, n.position.y + (n.measured?.height ?? 42)),
+              0,
+            );
+            const left = list.reduce((m, n) => Math.min(m, n.position.x), Infinity);
+            const x = Number.isFinite(left) ? left : 0;
+            const y = list.length ? bottom + 60 : 0;
+            useMapStore.getState().addRoot(mapId, x, y);
+            setCenter(x + 120, y + 24, { zoom: getZoom(), duration: 250 });
+          }}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <rect x="1.5" y="4" width="13" height="8" rx="3" fill="none" stroke="currentColor" strokeWidth="1.6" />
+            <path d="M8 6v4M6 8h4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
+        </ControlButton>
+      </Controls>
     </ReactFlow>
     <StyleBar />
     </>

@@ -1,6 +1,6 @@
 import { memo, useLayoutEffect, useRef } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import { useMapStore } from "../store/useMapStore";
+import { mainRootId, useMapStore } from "../store/useMapStore";
 import { cardStyle } from "../palette";
 import type { MindFlowNode } from "../layout/tree";
 
@@ -11,6 +11,7 @@ import type { MindFlowNode } from "../layout/tree";
 function MindNodeView({ id, data }: NodeProps<MindFlowNode>) {
   const { node, hasChildren, dir } = data;
   const isRoot = node.parentId === null;
+  const isMain = useMapStore((s) => isRoot && mainRootId(s.nodes, node.mapId) === node.id);
   const selected = useMapStore((s) => s.selectedNodeId === id);
   const editing = useMapStore((s) => s.editingNodeId === id);
   const selectNode = useMapStore((s) => s.selectNode);
@@ -53,8 +54,8 @@ function MindNodeView({ id, data }: NodeProps<MindFlowNode>) {
    */
   const commit = () => {
     const text = draftRef.current.trim();
-    if (isRoot && text === "") {
-      startEditing(null); // 루트는 비울 수 없다
+    if (isMain && text === "") {
+      startEditing(null); // 대표 메인 카드(맵 제목)는 비울 수 없다
       return;
     }
     if (text !== node.text) updateNodeText(id, text);
@@ -63,7 +64,7 @@ function MindNodeView({ id, data }: NodeProps<MindFlowNode>) {
 
   /** Esc: 방금 만든 빈 카드면 없던 일로, 아니면 고치던 내용만 되돌린다. */
   const cancel = () => {
-    if (!isRoot && node.text === "" && draftRef.current.trim() === "") {
+    if (!isMain && node.text === "" && draftRef.current.trim() === "") {
       deleteNode(id);
       startEditing(null);
       return;

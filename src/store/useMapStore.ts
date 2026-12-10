@@ -53,6 +53,8 @@ interface MapState {
   startEditing: (id: string | null, initialText?: string) => void;
   updateNodeText: (id: string, text: string) => void;
   addChild: (parentId: string) => string;
+  /** 같은 맵에 메인 카드를 하나 더 만든다. 좌표를 주면 그 자리에 */
+  addRoot: (mapId: string, x?: number, y?: number) => string;
   addSibling: (nodeId: string) => string | null;
   deleteNode: (id: string) => void;
   toggleCollapse: (id: string) => void;
@@ -94,6 +96,19 @@ interface MapState {
 }
 
 const now = () => Date.now();
+
+/**
+ * 맵의 "대표" 메인 카드 (가장 먼저 만든 루트). 이 카드의 글자가 곧 맵 제목이고 지울 수 없다.
+ * 나머지 루트는 사용자가 따로 추가한 메인 카드다.
+ */
+export function mainRootId(nodes: MindNode[], mapId: string): string | null {
+  let best: MindNode | null = null;
+  for (const n of nodes) {
+    if (n.mapId !== mapId || n.parentId !== null || n.deletedAt) continue;
+    if (!best || n.order < best.order || (n.order === best.order && n.id < best.id)) best = n;
+  }
+  return best?.id ?? null;
+}
 
 /**
  * 자동 정렬 직전에, 화면에 보이는 위→아래 순서대로 형제 순서(order)를 다시 매긴다.
@@ -336,12 +351,12 @@ export const useMapStore = create<MapState>((set, get) => {
 
     renameMap(id, title) {
       const t = now();
+      const mainId = mainRootId(get().nodes, id);
       set((s) => ({
         maps: s.maps.map((m) => (m.id === id ? { ...m, title, updatedAt: t } : m)),
         // 제목은 곧 루트 카드의 글자다. 목록에서 고쳐도 캔버스와 어긋나지 않게 같이 바꾼다.
         nodes: s.nodes.map((n) =>
-          n.mapId === id && n.parentId === null && !n.deletedAt
-            ? { ...n, text: title, updatedAt: t }
+          n.id === mainId ? { ...n, text: title, updatedAt: t }
             : n,
         ),
       }));
@@ -384,7 +399,8 @@ export const useMapStore = create<MapState>((set, get) => {
         nodes: s.nodes.map((n) => (n.id === id ? { ...n, text, updatedAt: now() } : n)),
       }));
       // 루트 노드 텍스트는 맵 제목과 동기화
-      if (node.parentId === null) get().renameMap(node.mapId, text);
+      if (node.parentId === null && mainRootId(get().nodes, node.mapId) === id)
+        get().renameMap(node.mapId, text);
       touchMap(node.mapId);
       persist();
     },
@@ -419,6 +435,37 @@ export const useMapStore = create<MapState>((set, get) => {
         barOpen: false,
       }));
       touchMap(parent.mapId);
+      persist();
+      return node.id;
+    },
+
+    addRoot(mapId, x, y) {
+      const roots = get().nodes.filter(
+        (n) => n.mapId === mapId && n.parentId === null && !n.deletedAt,
+      );
+      const node: MindNode = {
+        id: nanoid(),
+        mapId,
+        parentId: null,
+        text: "",
+        order: roots.reduce((m, r) => Math.max(m, r.order), 0) + 1,
+        collapsed: false,
+        color: null,
+        bg: null,
+        bold: false,
+        x: x === undefined ? null : Math.round(x),
+        y: y === undefined ? null : Math.round(y),
+        updatedAt: now(),
+        deletedAt: null,
+      };
+      set((s) => ({
+        nodes: [...s.nodes, node],
+        selectedNodeId: node.id,
+        editingNodeId: node.id,
+        editingInitial: null,
+        barOpen: false,
+      }));
+      touchMap(mapId);
       persist();
       return node.id;
     },
@@ -468,7 +515,9 @@ export const useMapStore = create<MapState>((set, get) => {
     deleteNode(id) {
       const { nodes } = get();
       const target = nodes.find((n) => n.id === id);
-      if (!target || target.parentId === null) return; // 루트는 삭제 불가
+      if (!target) return;
+      // 대표 메인 카드는 삭제 불가 (맵 제목). 따로 추가한 메인 카드는 지울 수 있다.
+      if (target.parentId === null && mainRootId(nodes, target.mapId) === id) return;
       const toDelete = new Set<string>();
       const walk = (nid: string) => {
         toDelete.add(nid);

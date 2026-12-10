@@ -1339,3 +1339,10 @@ button {
 [data-theme="scriptorium"] .mind-node--root .mind-node__deco {
   display: none;
 }
+
+/* 메인 카드 추가 버튼: React Flow 기본 svg 채우기를 끄고 선으로만 */
+.react-flow .react-flow__controls-button.add-root svg {
+  fill: none;
+  max-width: 15px;
+  max-height: 15px;
+}
