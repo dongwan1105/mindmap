@@ -1,34 +1,66 @@
 import { useEffect, useRef, useState } from "react";
 import { useReactFlow } from "@xyflow/react";
-import { toPng } from "html-to-image";
 import { useMapStore } from "../store/useMapStore";
 
 type Rect = { x0: number; y0: number; x1: number; y1: number };
 
-/** 그림을 숨은 iframe에 넣어 인쇄 창을 띄운다. 가로로 긴 영역은 가로 방향 용지로. */
-function printImage(dataUrl: string, w: number, h: number) {
-  const frame = document.createElement("iframe");
-  frame.setAttribute("aria-hidden", "true");
-  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;";
-  document.body.appendChild(frame);
-  const doc = frame.contentDocument!;
-  const landscape = w > h;
-  doc.open();
-  doc.write(`<!doctype html><html><head><title>마인드맵</title><style>
-    @page { size: ${landscape ? "landscape" : "portrait"}; margin: 10mm; }
-    html, body { margin: 0; height: 100%; }
-    body { display: flex; align-items: center; justify-content: center; }
-    img { max-width: 100%; max-height: 100vh; object-fit: contain; }
-  </style></head><body><img src="${dataUrl}" /></body></html>`);
-  doc.close();
-  const img = doc.querySelector("img")!;
-  const go = () => {
-    frame.contentWindow!.focus();
-    frame.contentWindow!.print();
-    setTimeout(() => frame.remove(), 1000);
+/**
+ * 고른 영역(캔버스 좌표)을 실제 화면 요소 그대로 인쇄한다.
+ * 그림으로 뜨면 웹 글꼴이 빠져 줄바꿈이 깨지므로, 인쇄용 CSS로
+ * 캔버스만 남기고 그 영역이 용지에 꽉 차도록 확대·이동시킨 뒤 브라우저 인쇄를 부른다.
+ */
+function printRegion(x: number, y: number, fw: number, fh: number) {
+  const landscape = fw > fh;
+  // A4, 여백 10mm 를 뺀 인쇄 가능 크기 (CSS px, 1in = 96px)
+  const mm = 96 / 25.4;
+  const pageW = (landscape ? 277 : 190) * mm - 4;
+  const pageH = (landscape ? 190 : 277) * mm - 4;
+  const k = Math.min(pageW / fw, pageH / fh);
+  const w = Math.floor(fw * k);
+  const h = Math.floor(fh * k);
+
+  const style = document.createElement("style");
+  style.id = "print-region";
+  style.textContent = `
+@media print {
+  @page { size: A4 ${landscape ? "landscape" : "portrait"}; margin: 10mm; }
+  html, body, #root {
+    width: ${Math.floor(pageW)}px !important; height: ${h}px !important;
+    overflow: hidden !important; margin: 0 !important; background: #fff !important;
+  }
+  body * { visibility: hidden !important; }
+  .react-flow, .react-flow * { visibility: visible !important; }
+  .react-flow {
+    position: fixed !important; left: ${Math.floor((pageW - w) / 2)}px !important; top: 0 !important;
+    width: ${w}px !important; height: ${h}px !important; overflow: hidden !important;
+    background: var(--bg-canvas) !important;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .react-flow * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .react-flow__viewport {
+    transform: translate(${-x * k}px, ${-y * k}px) scale(${k}) !important;
+  }
+  .react-flow__controls, .react-flow__handle, .mind-node__toggle, .mind-node__add,
+  .canvas-wash, .stylebar, .print-area { display: none !important; }
+}`;
+  document.head.appendChild(style);
+
+  let removed = false;
+  const cleanup = () => {
+    if (removed) return;
+    removed = true;
+    style.remove();
+    window.removeEventListener("afterprint", cleanup);
   };
-  if (img.complete) go();
-  else img.onload = go;
+  window.addEventListener("afterprint", cleanup);
+  // 레이아웃이 반영된 다음 인쇄 창을 연다
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      window.print();
+      // afterprint 가 오지 않는 브라우저 대비
+      setTimeout(cleanup, 1500);
+    }),
+  );
 }
 
 /**
@@ -62,46 +94,14 @@ export default function PrintArea({ onDone }: { onDone: () => void }) {
     const b = screenToFlowPosition({ x: right, y: bottom });
     const fw = b.x - a.x;
     const fh = b.y - a.y;
-    // 인쇄용이라 화면 확대 정도와 상관없이 선명하게 (긴 변 2400px 정도)
-    const k = Math.min(4, Math.max(1, 2400 / Math.max(fw, fh)));
-    const viewport = document.querySelector<HTMLElement>(".react-flow__viewport");
-    if (!viewport) return;
 
     setBusy(true);
     // 선택 표시·편집 바가 같이 찍히지 않게
     useMapStore.getState().selectNode(null);
     useMapStore.getState().startEditing(null);
     await new Promise((res) => setTimeout(res, 60));
-    try {
-      const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg-canvas").trim();
-      const url = await toPng(viewport, {
-        backgroundColor: bg || "#ffffff",
-        width: Math.round(fw * k),
-        height: Math.round(fh * k),
-        pixelRatio: 1,
-        style: {
-          width: `${Math.round(fw * k)}px`,
-          height: `${Math.round(fh * k)}px`,
-          transform: `translate(${-a.x * k}px, ${-a.y * k}px) scale(${k})`,
-          transformOrigin: "0 0",
-        },
-        // 접기 버튼·연결 점은 종이에 필요 없다
-        filter: (el) =>
-          !(el instanceof HTMLElement) ||
-          !(
-            el.classList.contains("mind-node__toggle") ||
-            el.classList.contains("react-flow__handle") ||
-            el.classList.contains("mind-node__add")
-          ),
-      });
-      printImage(url, fw, fh);
-    } catch (err) {
-      console.error(err);
-      alert("인쇄용 그림을 만들지 못했습니다. 다시 시도해 주세요.");
-    } finally {
-      setBusy(false);
-      onDone();
-    }
+    onDone();
+    printRegion(a.x, a.y, fw, fh);
   };
 
   const box = rect && {
