@@ -14,6 +14,7 @@ import "@xyflow/react/dist/style.css";
 import { useMapStore } from "../store/useMapStore";
 import { layoutTree, type MindFlowNode, type NodeSizes } from "../layout/tree";
 import { registerPositions } from "../layout/positions";
+import PrintArea from "./PrintArea";
 import { themeById } from "../themes";
 import MindNodeView from "./MindNodeView";
 import StyleBar from "./StyleBar";
@@ -94,6 +95,7 @@ function CanvasInner() {
     });
   }, [layout.nodes]);
   // 자동 정렬 때 "지금 화면에서 위→아래 순서"를 스토어가 읽을 수 있게 등록
+  const [printing, setPrinting] = useState(false);
   const nodesRef = useRef(nodes);
   nodesRef.current = nodes;
   useEffect(() => {
@@ -315,8 +317,21 @@ function CanvasInner() {
             <path d="M8 6v4M6 8h4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
           </svg>
         </ControlButton>
+        <ControlButton
+          className="print-btn"
+          title="고른 영역 인쇄"
+          aria-label="고른 영역 인쇄"
+          onClick={() => setPrinting(true)}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M4.5 6V2h7v4" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+            <rect x="1.5" y="6" width="13" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
+            <path d="M4.5 10h7v4h-7z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" fill="var(--bg-panel)" />
+          </svg>
+        </ControlButton>
       </Controls>
     </ReactFlow>
+    {printing && <PrintArea onDone={() => setPrinting(false)} />}
     <StyleBar />
     </>
   );

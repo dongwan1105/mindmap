@@ -1341,8 +1341,51 @@ button {
 }
 
 /* 메인 카드 추가 버튼: React Flow 기본 svg 채우기를 끄고 선으로만 */
-.react-flow .react-flow__controls-button.add-root svg {
+.react-flow .react-flow__controls-button.add-root svg,
+.react-flow .react-flow__controls-button.print-btn svg {
   fill: none;
   max-width: 15px;
   max-height: 15px;
+}
+
+/* ---------- 영역 골라 인쇄 ---------- */
+.print-area {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  cursor: crosshair;
+  touch-action: none;
+  background: rgba(0, 0, 0, 0.08);
+}
+.print-area__hint {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 16px;
+  border-radius: 999px;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.print-area__hint button {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: inherit;
+  border-radius: 999px;
+  padding: 3px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+.print-area__box {
+  position: fixed;
+  border: 2px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  pointer-events: none;
 }
