@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   applyNodeChanges,
   useStore,
@@ -12,6 +12,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import { useMapStore } from "../store/useMapStore";
 import { layoutTree, type MindFlowNode, type NodeSizes } from "../layout/tree";
+import { registerPositions } from "../layout/positions";
 import { themeById } from "../themes";
 import MindNodeView from "./MindNodeView";
 import StyleBar from "./StyleBar";
@@ -84,6 +85,20 @@ function CanvasInner() {
       });
     });
   }, [layout.nodes]);
+  // 자동 정렬 때 "지금 화면에서 위→아래 순서"를 스토어가 읽을 수 있게 등록
+  const nodesRef = useRef(nodes);
+  nodesRef.current = nodes;
+  useEffect(() => {
+    registerPositions(() => {
+      const m = new Map<string, number>();
+      for (const n of nodesRef.current) {
+        const h = n.measured?.height ?? 42;
+        m.set(n.id, n.position.y + h / 2);
+      }
+      return m;
+    });
+    return () => registerPositions(null);
+  }, []);
   const onNodesChange: OnNodesChange<MindFlowNode> = useCallback(
     (changes) => setNodes((nds) => applyNodeChanges(changes, nds)),
     [],
@@ -206,7 +221,8 @@ function CanvasInner() {
   const onNodeDragStop: OnNodeDrag<MindFlowNode> = useCallback(
     (_e, node) => {
       const hit = getIntersectingNodes(node).find((n) => n.id !== node.id);
-      if (hit) moveNode(node.id, hit.id);
+      // 원래 부모 위에 놓은 건 "자리만 옮긴 것"으로 본다 (맨 아래로 밀려나지 않게)
+      if (hit && hit.id !== node.data.node.parentId) moveNode(node.id, hit.id);
       else setNodePosition(node.id, node.position.x, node.position.y);
     },
     [getIntersectingNodes, moveNode, setNodePosition],

@@ -4,6 +4,7 @@ import type { MindFolder, MindMap, MindNode } from "../types";
 import type { StorageAdapter } from "../storage/types";
 import { localStorageAdapter } from "../storage/local";
 import { DEFAULT_THEME, type ThemeId } from "../themes";
+import { currentCenters } from "../layout/positions";
 
 const THEME_KEY = "mindmap.theme";
 const CURRENT_KEY = "mindmap.currentMapId";
@@ -93,6 +94,37 @@ interface MapState {
 }
 
 const now = () => Date.now();
+
+/**
+ * 자동 정렬 직전에, 화면에 보이는 위→아래 순서대로 형제 순서(order)를 다시 매긴다.
+ * 카드를 형제들 사이로 끌어다 놓고 정렬하면 그 자리에 끼워 들어간다.
+ * parentIds: 순서를 다시 매길 부모들. 보이지 않는 형제가 섞인 부모는 건드리지 않는다.
+ */
+function reorderByScreen(nodes: MindNode[], parentIds: Set<string>, t: number): MindNode[] {
+  const centers = currentCenters();
+  if (!centers.size) return nodes;
+  const newOrder = new Map<string, number>();
+  const groups = new Map<string, MindNode[]>();
+  for (const n of nodes) {
+    if (n.deletedAt || !n.parentId || !parentIds.has(n.parentId)) continue;
+    const g = groups.get(n.parentId) ?? [];
+    g.push(n);
+    groups.set(n.parentId, g);
+  }
+  for (const sibs of groups.values()) {
+    if (sibs.length < 2 || sibs.some((n) => !centers.has(n.id))) continue;
+    const sorted = [...sibs].sort(
+      (a, b) => centers.get(a.id)! - centers.get(b.id)! || a.order - b.order,
+    );
+    sorted.forEach((n, i) => {
+      if (n.order !== i) newOrder.set(n.id, i);
+    });
+  }
+  if (!newOrder.size) return nodes;
+  return nodes.map((n) =>
+    newOrder.has(n.id) ? { ...n, order: newOrder.get(n.id)!, updatedAt: t } : n,
+  );
+}
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -527,8 +559,9 @@ export const useMapStore = create<MapState>((set, get) => {
       }
       if (!ids.size) return;
       const t = now();
+      const parents = new Set([id, ...ids]);
       set((s) => ({
-        nodes: s.nodes.map((n) =>
+        nodes: reorderByScreen(s.nodes, parents, t).map((n) =>
           ids.has(n.id) && (n.x !== null || n.y !== null)
             ? { ...n, x: null, y: null, updatedAt: t }
             : n,
@@ -539,8 +572,11 @@ export const useMapStore = create<MapState>((set, get) => {
 
     resetPositions(mapId) {
       const t = now();
+      const parents = new Set(
+        get().nodes.filter((n) => n.mapId === mapId && !n.deletedAt).map((n) => n.id),
+      );
       set((s) => ({
-        nodes: s.nodes.map((n) =>
+        nodes: reorderByScreen(s.nodes, parents, t).map((n) =>
           n.mapId === mapId && (n.x !== null || n.y !== null)
             ? { ...n, x: null, y: null, updatedAt: t }
             : n,
